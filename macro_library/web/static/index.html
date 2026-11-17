@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Macro Library — Time-Series Explorer & Spread Viewer</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="top-header">
+    <div>
+      <h1>Macro Library</h1>
+      <p class="subtitle">Local Macroeconomic Time-Series Explorer (124 National &amp; Global Series)</p>
+    </div>
+    <div class="header-meta">
+      <span id="catalog-count">124 series available</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Sidebar: Selection & Filters -->
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>1. Find &amp; Select Series (Up to 3)</h2>
+
+        <label for="search-input">Search by name or code</label>
+        <input type="text" id="search-input" placeholder="e.g. Selic, IPCA, Treasury, Brent..." />
+
+        <div class="filter-row">
+          <div>
+            <label for="domain-select">Region</label>
+            <select id="domain-select">
+              <option value="all">All (124)</option>
+              <option value="National">Brazil (73)</option>
+              <option value="International">Global (51)</option>
+            </select>
+          </div>
+          <div>
+            <label for="category-select">Category</label>
+            <select id="category-select">
+              <option value="all">All Categories</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="selected-box">
+          <div class="selected-header">
+            <span>Selected (<span id="selected-counter">0</span>/3)</span>
+            <button type="button" id="clear-btn" class="link-btn">Clear all</button>
+          </div>
+          <div id="selected-tags" class="tags-container"></div>
+          <p id="limit-msg" class="limit-msg" hidden>Maximum of 3 series selected.</p>
+        </div>
+
+        <div id="series-list" class="series-list"></div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Date Range &amp; Rolling Window</h2>
+        <div class="filter-row">
+          <div>
+            <label for="start-date">Start Date</label>
+            <input type="date" id="start-date" value="2020-01-01" />
+          </div>
+          <div>
+            <label for="end-date">End Date</label>
+            <input type="date" id="end-date" value="2025-12-31" />
+          </div>
+        </div>
+
+        <label for="rolling-window">Rolling Average Window (business days)</label>
+        <select id="rolling-window">
+          <option value="5">5 days (1 week)</option>
+          <option value="21" selected>21 days (~1 month)</option>
+          <option value="63">63 days (~3 months)</option>
+          <option value="252">252 days (~1 year)</option>
+        </select>
+
+        <hr class="divider" />
+
+        <h2>3. Juxtaposed Pair &amp; Difference</h2>
+        <p class="help-text">Choose two of your selected series to see them juxtaposed and plot <strong>Series A minus Series B</strong>:</p>
+        <div class="filter-row">
+          <div>
+            <label for="pair-a">Series A</label>
+            <select id="pair-a"></select>
+          </div>
+          <div>
+            <label for="pair-b">Series B</label>
+            <select id="pair-b"></select>
+          </div>
+        </div>
+
+        <button type="button" id="update-btn" class="primary-btn">Update Charts &amp; Data</button>
+        <div id="status-msg" class="status-msg"></div>
+      </section>
+    </aside>
+
+    <!-- Main Content: Summary Cards & Charts -->
+    <section class="content">
+      <!-- Summary Stats Table -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Summary Statistics &amp; Latest Values</h2>
+          <label class="checkbox-label">
+            <input type="checkbox" id="show-rolling-toggle" checked />
+            Show rolling average overlay
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table id="stats-table">
+            <thead>
+              <tr>
+                <th>Series</th>
+                <th>Category</th>
+                <th>Unit</th>
+                <th>First</th>
+                <th>Latest</th>
+                <th>Change</th>
+                <th>Min</th>
+                <th>Max</th>
+                <th>Mean</th>
+              </tr>
+            </thead>
+            <tbody id="stats-tbody">
+              <tr><td colspan="9" class="empty-cell">Loading series data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Chart 1: Up to 3 Selected Series -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Selected Time-Series (Up to 3)</h2>
+          <span class="chart-note" id="selected-chart-subtitle">Raw observations &amp; rolling mean</span>
+        </div>
+        <div class="canvas-container">
+          <canvas id="chart-selected" width="860" height="270"></canvas>
+        </div>
+        <div id="legend-selected" class="chart-legend"></div>
+      </div>
+
+      <!-- Chart 2: Two Series Juxtaposed -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Juxtaposed Comparison (Series A vs Series B)</h2>
+          <span class="chart-note" id="juxtaposed-subtitle">Select at least 2 series to compare</span>
+        </div>
+        <div class="canvas-container">
+          <canvas id="chart-juxtaposed" width="860" height="260"></canvas>
+        </div>
+        <div id="legend-juxtaposed" class="chart-legend"></div>
+      </div>
+
+      <!-- Chart 3: Difference (Series A minus Series B) -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Difference Spread (Series A minus Series B)</h2>
+          <span class="chart-note" id="diff-subtitle">Exact difference (A &minus; B) and rolling average</span>
+        </div>
+        <div class="canvas-container">
+          <canvas id="chart-difference" width="860" height="250"></canvas>
+        </div>
+        <div id="legend-difference" class="chart-legend"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

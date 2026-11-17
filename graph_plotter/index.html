@@ -1,0 +1,1621 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MacroSeries Studio - Time Series & BCB Hub</title>
+    
+    <!-- Chart.js & PapaParse -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+    <style>
+        :root {
+            --bg-page: #f8fafc;
+            --card-bg: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --success: #16a34a;
+            --success-hover: #15803d;
+            --danger: #ef4444;
+            --danger-hover: #dc2626;
+            --border: #e2e8f0;
+            --border-focus: #3b82f6;
+            --tag-bg: #f1f5f9;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 24px 16px;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 1480px;
+            margin: 0 auto;
+        }
+
+        /* Top Header */
+        .header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--card-bg);
+            padding: 20px 28px;
+            border-radius: 14px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+            border: 1px solid var(--border);
+            margin-bottom: 20px;
+            gap: 16px;
+        }
+
+        .header-title-box h1 {
+            margin: 0;
+            font-size: 1.65rem;
+            font-weight: 700;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .header-title-box p {
+            margin: 4px 0 0 0;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+        }
+
+        .status-badge {
+            font-size: 0.8rem;
+            padding: 5px 12px;
+            border-radius: 9999px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background-color: #f1f5f9;
+            color: #475569;
+            border: 1px solid var(--border);
+        }
+        .status-badge.online {
+            background-color: #dcfce7;
+            color: #166534;
+            border-color: #bbf7d0;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: currentColor;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 9px 16px;
+            border-radius: 8px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: all 0.18s ease;
+            text-decoration: none;
+        }
+        .btn-primary {
+            background-color: var(--primary);
+            color: white;
+        }
+        .btn-primary:hover {
+            background-color: var(--primary-hover);
+        }
+        .btn-success {
+            background-color: var(--success);
+            color: white;
+        }
+        .btn-success:hover {
+            background-color: var(--success-hover);
+        }
+        .btn-outline {
+            background-color: white;
+            color: #334155;
+            border-color: var(--border);
+        }
+        .btn-outline:hover {
+            background-color: #f8fafc;
+            border-color: #cbd5e1;
+        }
+        .btn-sm {
+            padding: 5px 10px;
+            font-size: 0.8rem;
+        }
+
+        /* Two column layout */
+        .workspace-grid {
+            display: grid;
+            grid-template-columns: 380px 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+
+        @media (max-width: 1080px) {
+            .workspace-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Card container */
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+            margin-bottom: 20px;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+        .card-header h3 {
+            margin: 0;
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: #1e293b;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Form elements */
+        .form-group {
+            margin-bottom: 14px;
+        }
+        label {
+            display: block;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #475569;
+            margin-bottom: 6px;
+        }
+        input, select {
+            width: 100%;
+            padding: 9px 12px;
+            font-size: 0.9rem;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background-color: #ffffff;
+            color: #1e293b;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        input:focus, select:focus {
+            outline: none;
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        /* Quick presets chips */
+        .presets-wrapper {
+            margin-top: 10px;
+        }
+        .preset-title {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+        .presets-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .chip {
+            background-color: var(--tag-bg);
+            border: 1px solid var(--border);
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 500;
+            color: #334155;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+        .chip:hover {
+            background-color: #e2e8f0;
+            border-color: #cbd5e1;
+            color: var(--primary);
+        }
+        .chip code {
+            font-weight: bold;
+            color: var(--primary);
+            background: #e0e7ff;
+            padding: 2px 5px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            margin-right: 4px;
+        }
+
+        /* Drag & Drop File Zone */
+        .dropzone {
+            border: 2px dashed #cbd5e1;
+            border-radius: 8px;
+            padding: 20px 14px;
+            text-align: center;
+            background-color: #f8fafc;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .dropzone:hover, .dropzone.dragover {
+            border-color: var(--primary);
+            background-color: #eff6ff;
+        }
+        .dropzone p {
+            margin: 4px 0 0 0;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        /* Series list in sidebar */
+        .series-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 380px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+        .series-item {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            transition: border-color 0.15s ease;
+        }
+        .series-item:hover {
+            border-color: #cbd5e1;
+        }
+        .series-item-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .series-item-controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-top: 6px;
+            border-top: 1px dashed #e2e8f0;
+            font-size: 0.8rem;
+        }
+        .series-color {
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .series-name-input {
+            padding: 5px 8px;
+            font-size: 0.85rem;
+            flex-grow: 1;
+        }
+        .btn-remove-series {
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            font-size: 1.1rem;
+            line-height: 1;
+        }
+        .btn-remove-series:hover {
+            color: var(--danger);
+            background: #fee2e2;
+        }
+        .axis-selector {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .axis-selector select {
+            width: auto;
+            padding: 3px 6px;
+            font-size: 0.78rem;
+        }
+
+        /* Main Chart Area */
+        .chart-card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+            margin-bottom: 20px;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 62vh;
+            min-height: 480px;
+            width: 100%;
+        }
+
+        /* Controls Grid */
+        .controls-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: 14px;
+            background: #f8fafc;
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            margin-bottom: 20px;
+        }
+
+        .diff-banner {
+            grid-column: 1 / -1;
+            background-color: #e2e8f0;
+            padding: 12px 16px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Progress indicator */
+        .progress-indicator {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.82rem;
+            color: var(--primary);
+            font-weight: 600;
+            margin-top: 8px;
+        }
+        .spinner {
+            width: 16px;
+            height: 16px;
+            border: 2px solid #bfdbfe;
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Empty state */
+        .empty-placeholder {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            min-height: 400px;
+            color: var(--text-muted);
+            text-align: center;
+            padding: 20px;
+        }
+        .empty-icon {
+            font-size: 3rem;
+            margin-bottom: 12px;
+            opacity: 0.6;
+        }
+
+        .checkbox-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 500;
+            user-select: none;
+        }
+        .checkbox-label input[type="checkbox"] {
+            width: auto;
+            margin: 0;
+            cursor: pointer;
+        }
+
+        .help-text {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+            line-height: 1.25;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Header -->
+    <header class="header">
+        <div class="header-title-box">
+            <h1>
+                <span>MacroSeries Studio</span>
+                <span class="status-badge" id="backendStatusBadge">
+                    <span class="status-dot"></span>
+                    <span id="backendStatusText">Verificando backend...</span>
+                </span>
+            </h1>
+            <p>Plataforma para análise de séries temporais, integração direta com Banco Central (SGS) e múltiplos CSVs</p>
+        </div>
+        <div class="header-actions">
+            <button id="btnExportCsv" class="btn btn-outline" style="display:none;">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                Exportar CSV
+            </button>
+            <button id="btnExportPng" class="btn btn-primary" style="display:none;">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                Exportar Gráfico (PNG)
+            </button>
+        </div>
+    </header>
+
+    <div class="workspace-grid">
+        <!-- Sidebar: Source Data & Series Manager -->
+        <aside class="sidebar">
+            <!-- Add Series via SGS / URL -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"></path></svg>
+                        Adicionar Série (SGS / Link)
+                    </h3>
+                </div>
+
+                <div class="form-group">
+                    <label for="sgsInput">Código SGS ou URL:</label>
+                    <div style="display: flex; gap: 8px;">
+                        <input type="text" id="sgsInput" placeholder="Ex: 432 ou link https://...">
+                        <button id="btnAddSeries" class="btn btn-primary" style="white-space: nowrap;">Adicionar</button>
+                    </div>
+                    <div class="help-text">Digite o código da série do BCB (ex: 432 para Selic, 4537 para DBGG) ou cole uma URL direta de CSV.</div>
+                </div>
+
+                <div class="form-group" style="display: flex; gap: 10px;">
+                    <div style="flex: 1;">
+                        <label for="sgsStartDate">Data Início (SGS):</label>
+                        <input type="date" id="sgsStartDate" value="2001-01-01">
+                    </div>
+                    <div style="flex: 1;">
+                        <label for="sgsCustomName">Nome Opcional:</label>
+                        <input type="text" id="sgsCustomName" placeholder="Auto se vazio">
+                    </div>
+                </div>
+
+                <div class="progress-indicator" id="fetchProgress">
+                    <div class="spinner"></div>
+                    <span id="progressText">Carregando série do Banco Central...</span>
+                </div>
+
+                <!-- Presets -->
+                <div class="presets-wrapper">
+                    <div class="preset-title">Séries Macroeconômicas Rápidas:</div>
+                    <div class="presets-grid">
+                        <span class="chip" data-code="432" data-name="Taxa Selic Meta (% a.a.)"><code>432</code> Selic Meta</span>
+                        <span class="chip" data-code="25053" data-name="Custo Médio DPF 12M (% a.a.)"><code>25053</code> Custo DPF</span>
+                        <span class="chip" data-code="4537" data-name="DBGG (% do PIB)"><code>4537</code> DBGG</span>
+                        <span class="chip" data-code="4504" data-name="DLSP (% do PIB)"><code>4504</code> DLSP</span>
+                        <span class="chip" data-code="11" data-name="CDI Diário (% a.a.)"><code>11</code> CDI</span>
+                        <span class="chip" data-code="433" data-name="IPCA Mensal (%)"><code>433</code> IPCA</span>
+                        <span class="chip" data-code="1" data-name="Câmbio USD/BRL (PTAX)"><code>1</code> USD/BRL</span>
+                        <span class="chip" data-code="24363" data-name="IBC-Br (Atividade)"><code>24363</code> IBC-Br</span>
+                        <span class="chip" data-code="13522" data-name="Meta Inflação (% a.a.)"><code>13522</code> Meta Inflação</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Upload Local CSV Files -->
+            <div class="card">
+                <div class="card-header">
+                    <h3>
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                        Importar Arquivos CSV
+                    </h3>
+                </div>
+                <div class="dropzone" id="dropZone" onclick="document.getElementById('csvFileInput').click()">
+                    <input type="file" id="csvFileInput" accept=".csv" multiple style="display: none;">
+                    <strong>Clique para selecionar ou arraste arquivos CSV</strong>
+                    <p>Suporta múltiplos arquivos e formatos (vírgula ou ponto e vírgula)</p>
+                </div>
+            </div>
+
+            <!-- Loaded Series Manager -->
+            <div class="card" id="seriesManagerCard" style="display: none;">
+                <div class="card-header">
+                    <h3>
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                        Séries Ativas (<span id="seriesCount">0</span>)
+                    </h3>
+                    <button id="btnClearAll" class="btn btn-outline btn-sm" style="color: var(--danger); border-color: #fca5a5;">Limpar</button>
+                </div>
+                <div class="series-list" id="seriesListContainer"></div>
+            </div>
+        </aside>
+
+        <!-- Main Chart & Control Center -->
+        <main class="main-content">
+            <!-- Chart Container -->
+            <div class="chart-card">
+                <div class="chart-wrapper">
+                    <canvas id="mainChart"></canvas>
+                    <div id="chartPlaceholder" class="empty-placeholder">
+                        <div class="empty-icon">📈</div>
+                        <h3 style="margin: 0 0 6px 0; font-size: 1.2rem; color: #1e293b;">Nenhuma série carregada</h3>
+                        <p style="margin: 0; max-width: 440px;">Adicione uma série digitando o código do Banco Central (ex: 432), clicando em um dos atalhos ou importando um arquivo CSV.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Parameters and Controls -->
+            <div class="card" id="controlsCard" style="display: none;">
+                <div class="card-header">
+                    <h3>
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+                        Parâmetros de Agregação e Exibição
+                    </h3>
+                </div>
+
+                <div class="controls-grid">
+                    <!-- Date Scope -->
+                    <div class="form-group">
+                        <label for="startDate">Data Início:</label>
+                        <input type="date" id="startDate">
+                    </div>
+                    <div class="form-group">
+                        <label for="endDate">Data Fim:</label>
+                        <input type="date" id="endDate">
+                    </div>
+
+                    <!-- Frequency / Grouping -->
+                    <div class="form-group">
+                        <label for="period">Frequência Temporal:</label>
+                        <select id="period">
+                            <option value="original">Original</option>
+                            <option value="daily">Diária</option>
+                            <option value="monthly" selected>Mensal</option>
+                            <option value="quarterly">Trimestral</option>
+                            <option value="annual">Anual</option>
+                        </select>
+                    </div>
+
+                    <!-- Aggregation Rule -->
+                    <div class="form-group">
+                        <label for="method">Regra de Agregação:</label>
+                        <select id="method">
+                            <option value="average" selected>Média do Período</option>
+                            <option value="last">Último Valor (Fechamento)</option>
+                            <option value="first">Primeiro Valor</option>
+                            <option value="sum">Somatório</option>
+                            <option value="firstHalf">Novo valor na 1ª metade</option>
+                        </select>
+                    </div>
+
+                    <!-- Calculation / Mode -->
+                    <div class="form-group">
+                        <label for="displayMode">Modo de Operação:</label>
+                        <select id="displayMode">
+                            <option value="normal" selected>Séries Individuais</option>
+                            <option value="difference">Diferença (A - B)</option>
+                            <option value="ratio">Razão (A / B)</option>
+                            <option value="indexed">Base 100 (Normalização)</option>
+                        </select>
+                    </div>
+
+                    <!-- X-Axis Format -->
+                    <div class="form-group">
+                        <label for="xAxisFormat">Formato do Eixo X:</label>
+                        <select id="xAxisFormat">
+                            <option value="auto" selected>Automático</option>
+                            <option value="daily">Dia/Mês/Ano</option>
+                            <option value="monthly">Mês/Ano</option>
+                            <option value="annual">Apenas Ano</option>
+                        </select>
+                    </div>
+
+                    <!-- X-Axis Step Density -->
+                    <div class="form-group">
+                        <label for="xAxisMode">Rótulos Eixo X:</label>
+                        <select id="xAxisMode">
+                            <option value="auto" selected>Otimizado (Automático)</option>
+                            <option value="all">Todos os Pontos</option>
+                            <option value="custom">Pular a Cada N Rótulos</option>
+                        </select>
+                        <input type="number" id="xStep" value="5" min="1" style="display: none; margin-top: 6px;" placeholder="Passo X">
+                    </div>
+
+                    <!-- Y-Axis Step -->
+                    <div class="form-group">
+                        <label for="yAxisMode">Escala Eixo Y1:</label>
+                        <select id="yAxisMode">
+                            <option value="auto" selected>Automático</option>
+                            <option value="custom">Passo Fixo</option>
+                        </select>
+                        <input type="number" id="yStep" value="2" min="0.01" step="any" style="display: none; margin-top: 6px;" placeholder="Passo Y">
+                    </div>
+
+                    <!-- Operation Banner (A - B or A / B) -->
+                    <div class="diff-banner" id="diffControlsContainer" style="display: none;">
+                        <div style="flex: 1; min-width: 140px;">
+                            <label for="seriesA">Série A (Base):</label>
+                            <select id="seriesA"></select>
+                        </div>
+                        <div id="opSymbol" style="font-size: 1.5rem; font-weight: bold; margin-top: 15px;">-</div>
+                        <div style="flex: 1; min-width: 140px;">
+                            <label for="seriesB">Série B:</label>
+                            <select id="seriesB"></select>
+                        </div>
+                    </div>
+
+                    <!-- Visual Options -->
+                    <div class="form-group" style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; padding-top: 8px;">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="hidePoints"> Linha Contínua (Sem pontos)
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="fillArea"> Preenchimento de Área Sombreada
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="smoothCurves" checked> Suavizar Curvas (Spline)
+                        </label>
+                        <button id="btnResetDates" class="btn btn-outline btn-sm" style="margin-left: auto;">Resetar Período</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<script>
+    /* ==========================================================================
+       MacroSeries Studio - Core Application Logic
+       ========================================================================== */
+    const state = {
+        backendAvailable: false,
+        backendUrl: window.location.origin.includes('http') ? window.location.origin : 'http://127.0.0.1:8000',
+        datasets: [], // Array of { id, label, rawData: [{date, originalDate, value}], color, yAxisID: 'y'|'y1', visible: true }
+        chartInstance: null,
+        colorIndex: 0,
+        colorPalette: [
+            '#2563eb', '#dc2626', '#16a34a', '#d97706', '#9333ea',
+            '#0891b2', '#be123c', '#059669', '#475569', '#ea580c'
+        ]
+    };
+
+    // DOM Elements
+    const dom = {
+        backendBadge: document.getElementById('backendStatusBadge'),
+        backendText: document.getElementById('backendStatusText'),
+        sgsInput: document.getElementById('sgsInput'),
+        sgsStartDate: document.getElementById('sgsStartDate'),
+        sgsCustomName: document.getElementById('sgsCustomName'),
+        btnAddSeries: document.getElementById('btnAddSeries'),
+        fetchProgress: document.getElementById('fetchProgress'),
+        progressText: document.getElementById('progressText'),
+        csvFileInput: document.getElementById('csvFileInput'),
+        dropZone: document.getElementById('dropZone'),
+        seriesManagerCard: document.getElementById('seriesManagerCard'),
+        seriesListContainer: document.getElementById('seriesListContainer'),
+        seriesCount: document.getElementById('seriesCount'),
+        btnClearAll: document.getElementById('btnClearAll'),
+        controlsCard: document.getElementById('controlsCard'),
+        chartCanvas: document.getElementById('mainChart'),
+        chartPlaceholder: document.getElementById('chartPlaceholder'),
+        btnExportCsv: document.getElementById('btnExportCsv'),
+        btnExportPng: document.getElementById('btnExportPng'),
+        startDate: document.getElementById('startDate'),
+        endDate: document.getElementById('endDate'),
+        period: document.getElementById('period'),
+        method: document.getElementById('method'),
+        displayMode: document.getElementById('displayMode'),
+        diffContainer: document.getElementById('diffControlsContainer'),
+        seriesA: document.getElementById('seriesA'),
+        seriesB: document.getElementById('seriesB'),
+        opSymbol: document.getElementById('opSymbol'),
+        xAxisFormat: document.getElementById('xAxisFormat'),
+        xAxisMode: document.getElementById('xAxisMode'),
+        xStep: document.getElementById('xStep'),
+        yAxisMode: document.getElementById('yAxisMode'),
+        yStep: document.getElementById('yStep'),
+        hidePoints: document.getElementById('hidePoints'),
+        fillArea: document.getElementById('fillArea'),
+        smoothCurves: document.getElementById('smoothCurves'),
+        btnResetDates: document.getElementById('btnResetDates')
+    };
+
+    // Initialize application
+    window.addEventListener('DOMContentLoaded', () => {
+        checkBackendHealth();
+        setupEventListeners();
+    });
+
+    async function checkBackendHealth() {
+        try {
+            const resp = await fetch(`${state.backendUrl}/api/status`, { method: 'GET', cache: 'no-store' });
+            if (resp.ok) {
+                const info = await resp.json();
+                state.backendAvailable = true;
+                dom.backendBadge.className = 'status-badge online';
+                dom.backendText.textContent = 'Backend Python: Conectado (Cache Ativo)';
+                return;
+            }
+        } catch (e) {
+            // Not connected to local python server
+        }
+        state.backendAvailable = false;
+        dom.backendBadge.className = 'status-badge';
+        dom.backendText.textContent = 'Modo Web Standalone (Client-Side)';
+    }
+
+    function setupEventListeners() {
+        // Add series button & enter key
+        dom.btnAddSeries.addEventListener('click', handleAddSeriesAction);
+        dom.sgsInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') handleAddSeriesAction();
+        });
+
+        // Quick presets
+        document.querySelectorAll('.chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                const code = chip.dataset.code;
+                const name = chip.dataset.name;
+                dom.sgsInput.value = code;
+                dom.sgsCustomName.value = name;
+                handleAddSeriesAction();
+            });
+        });
+
+        // Drag & Drop
+        dom.dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dom.dropZone.classList.add('dragover');
+        });
+        dom.dropZone.addEventListener('dragleave', () => dom.dropZone.classList.remove('dragover'));
+        dom.dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dom.dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+        });
+        dom.csvFileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) handleFiles(e.target.files);
+        });
+
+        // Clear All
+        dom.btnClearAll.addEventListener('click', () => {
+            if (confirm("Deseja remover todas as séries carregadas?")) {
+                state.datasets = [];
+                updateUI();
+            }
+        });
+
+        // Controls change events
+        [dom.startDate, dom.endDate, dom.period, dom.method, dom.xAxisFormat, 
+         dom.hidePoints, dom.fillArea, dom.smoothCurves, dom.seriesA, dom.seriesB]
+            .forEach(el => el.addEventListener('change', updateChart));
+
+        dom.displayMode.addEventListener('change', (e) => {
+            const isDiff = e.target.value === 'difference';
+            const isRatio = e.target.value === 'ratio';
+            dom.diffContainer.style.display = (isDiff || isRatio) ? 'flex' : 'none';
+            dom.opSymbol.textContent = isRatio ? '÷' : '-';
+            updateChart();
+        });
+
+        dom.xAxisMode.addEventListener('change', (e) => {
+            dom.xStep.style.display = e.target.value === 'custom' ? 'block' : 'none';
+            updateChart();
+        });
+        dom.xStep.addEventListener('input', updateChart);
+
+        dom.yAxisMode.addEventListener('change', (e) => {
+            dom.yStep.style.display = e.target.value === 'custom' ? 'block' : 'none';
+            updateChart();
+        });
+        dom.yStep.addEventListener('input', updateChart);
+
+        dom.btnResetDates.addEventListener('click', resetDateScope);
+        dom.btnExportCsv.addEventListener('click', exportToCsv);
+        dom.btnExportPng.addEventListener('click', exportToPng);
+    }
+
+    /* ==========================================================================
+       Adding Series: SGS (BCB) and Web URLs
+       ========================================================================== */
+    async function handleAddSeriesAction() {
+        const input = dom.sgsInput.value.trim();
+        if (!input) {
+            alert("Por favor, digite um código SGS (ex: 432) ou um link de CSV.");
+            return;
+        }
+
+        const customName = dom.sgsCustomName.value.trim();
+        const startDateVal = dom.sgsStartDate.value; // YYYY-MM-DD
+        const formattedStartDate = startDateVal ? 
+            `${startDateVal.split('-')[2]}/${startDateVal.split('-')[1]}/${startDateVal.split('-')[0]}` : 
+            "01/01/2001";
+
+        // Check if input is pure numeric code (BCB SGS)
+        if (/^\d+$/.test(input)) {
+            const code = parseInt(input);
+            await fetchSgsData(code, formattedStartDate, customName);
+        } else if (input.startsWith('http://') || input.startsWith('https://')) {
+            // URL mode
+            await fetchUrlData(input, customName);
+        } else {
+            alert("Entrada não reconhecida. Digite apenas o número do código SGS (ex: 432) ou uma URL completa (https://...).");
+        }
+    }
+
+    function showProgress(text) {
+        dom.fetchProgress.style.display = 'flex';
+        dom.progressText.textContent = text;
+        dom.btnAddSeries.disabled = true;
+    }
+
+    function hideProgress() {
+        dom.fetchProgress.style.display = 'none';
+        dom.btnAddSeries.disabled = false;
+    }
+
+    async function fetchSgsData(code, startDate, customName) {
+        showProgress(`Consultando série ${code} no Banco Central...`);
+
+        try {
+            let records = [];
+            let defaultName = customName || `SGS ${code}`;
+
+            if (state.backendAvailable) {
+                // Route through Python Backend with caching
+                const url = `${state.backendUrl}/api/sgs?code=${code}&start=${encodeURIComponent(startDate)}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`Falha no servidor: HTTP ${res.status}`);
+                const json = await res.json();
+                records = json.data || [];
+                if (!customName && json.metadata && json.metadata.name) {
+                    defaultName = json.metadata.name;
+                }
+            } else {
+                // Standalone Client-side chunked fetch directly from BCB SGS API
+                showProgress(`Buscando série ${code} via API direta do BCB...`);
+                records = await clientSideFetchSGS(code, startDate);
+            }
+
+            if (!records || records.length === 0) {
+                alert(`Nenhum dado retornado para a série ${code}. Verifique o código e a data de início.`);
+                return;
+            }
+
+            // Parse records into standardized series format
+            const parsedPoints = records.map(item => {
+                const val = parseValue(item.valor);
+                const dt = parseDate(item.data);
+                if (val === null || isNaN(dt.getTime())) return null;
+                return { originalDate: item.data, date: dt, value: val };
+            }).filter(Boolean);
+
+            parsedPoints.sort((a, b) => a.date - b.date);
+
+            addDatasetToState({
+                id: `sgs_${code}_${Date.now()}`,
+                label: defaultName,
+                rawData: parsedPoints,
+                color: state.colorPalette[state.colorIndex % state.colorPalette.length],
+                yAxisID: 'y',
+                visible: true
+            });
+
+            dom.sgsInput.value = '';
+            dom.sgsCustomName.value = '';
+        } catch (err) {
+            console.error(err);
+            alert(`Erro ao buscar série ${code}: ${err.message}`);
+        } finally {
+            hideProgress();
+        }
+    }
+
+    // Client-side chunking fetcher in 5-year batches to avoid 10-year limit
+    async function clientSideFetchSGS(code, startDateStr) {
+        const parts = startDateStr.split('/');
+        let curDate = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+        const endDate = new Date();
+        const records = [];
+
+        while (curDate <= endDate) {
+            let nextDate = new Date(curDate.getFullYear() + 5, curDate.getMonth(), curDate.getDate());
+            if (nextDate > endDate) nextDate = endDate;
+
+            const strStart = `${String(curDate.getDate()).padStart(2, '0')}/${String(curDate.getMonth() + 1).padStart(2, '0')}/${curDate.getFullYear()}`;
+            const strEnd = `${String(nextDate.getDate()).padStart(2, '0')}/${String(nextDate.getMonth() + 1).padStart(2, '0')}/${nextDate.getFullYear()}`;
+
+            showProgress(`Buscando bloco ${strStart} até ${strEnd}...`);
+
+            const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${code}/dados?formato=json&dataInicial=${strStart}&dataFinal=${strEnd}`;
+            try {
+                const resp = await fetch(url);
+                if (resp.ok) {
+                    const data = await resp.json();
+                    if (Array.isArray(data)) records.push(...data);
+                }
+            } catch (e) {
+                console.warn(`Erro no bloco ${strStart}-${strEnd}:`, e);
+            }
+
+            if (nextDate >= endDate) break;
+            curDate = new Date(nextDate.getTime() + 86400000);
+            await new Promise(r => setTimeout(r, 200)); // anti-flood pause
+        }
+
+        // Deduplicate by date
+        const seen = new Map();
+        records.forEach(r => seen.set(r.data, r.valor));
+        return Array.from(seen.entries()).map(([data, valor]) => ({ data, valor }));
+    }
+
+    async function fetchUrlData(targetUrl, customName) {
+        showProgress("Buscando dados da URL...");
+        try {
+            let text = "";
+            if (state.backendAvailable) {
+                const proxyUrl = `${state.backendUrl}/api/fetch_url?url=${encodeURIComponent(targetUrl)}`;
+                const res = await fetch(proxyUrl);
+                if (!res.ok) throw new Error(`Falha no proxy: ${res.statusText}`);
+                text = await res.text();
+            } else {
+                const res = await fetch(targetUrl);
+                if (!res.ok) throw new Error(`Falha na requisição: ${res.statusText}`);
+                text = await res.text();
+            }
+
+            Papa.parse(text, {
+                header: true,
+                skipEmptyLines: true,
+                complete: (results) => {
+                    processParsedData([{
+                        name: customName || targetUrl.split('/').pop().split('?')[0] || "Série Web",
+                        data: results.data,
+                        fields: results.meta.fields
+                    }]);
+                }
+            });
+
+            dom.sgsInput.value = '';
+            dom.sgsCustomName.value = '';
+        } catch (err) {
+            console.error(err);
+            alert(`Erro ao buscar dados da URL: ${err.message}. Se for um bloqueio de CORS do navegador, execute 'python3 app.py' para carregar sem restrições.`);
+        } finally {
+            hideProgress();
+        }
+    }
+
+    /* ==========================================================================
+       Handling Local CSV Files
+       ========================================================================== */
+    function handleFiles(files) {
+        const fileArray = Array.from(files);
+        let promises = fileArray.map(file => {
+            return new Promise((resolve) => {
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        resolve({
+                            name: file.name,
+                            data: results.data,
+                            fields: results.meta.fields
+                        });
+                    }
+                });
+            });
+        });
+
+        Promise.all(promises).then(parsedFiles => {
+            processParsedData(parsedFiles);
+            dom.csvFileInput.value = '';
+        });
+    }
+
+    function processParsedData(parsedFiles) {
+        parsedFiles.forEach(fileObj => {
+            const fields = fileObj.fields;
+            if (!fields || fields.length < 2) return;
+
+            const dateCol = fields[0];
+
+            for (let col = 1; col < fields.length; col++) {
+                const valCol = fields[col];
+
+                let points = fileObj.data.map(row => {
+                    const dateStr = row[dateCol];
+                    const valStr = row[valCol];
+                    if (!dateStr || valStr === undefined || valStr === null || valStr === '') return null;
+
+                    const val = parseValue(valStr);
+                    const dt = parseDate(dateStr);
+                    if (val === null || isNaN(dt.getTime())) return null;
+
+                    return { originalDate: dateStr, date: dt, value: val };
+                }).filter(Boolean);
+
+                if (points.length === 0) continue;
+                points.sort((a, b) => a.date - b.date);
+
+                let baseName = fileObj.name.replace(/\.csv$/i, '');
+                let defaultName = fields.length > 2 ? `${baseName} - ${valCol}` : baseName;
+
+                addDatasetToState({
+                    id: `csv_${Date.now()}_${Math.random()}`,
+                    label: defaultName,
+                    rawData: points,
+                    color: state.colorPalette[state.colorIndex % state.colorPalette.length],
+                    yAxisID: 'y',
+                    visible: true
+                });
+            }
+        });
+    }
+
+    function addDatasetToState(dataset) {
+        state.datasets.push(dataset);
+        state.colorIndex++;
+        updateUI();
+    }
+
+    /* ==========================================================================
+       UI Updates & Series Manager Rendering
+       ========================================================================== */
+    function updateUI() {
+        const hasData = state.datasets.length > 0;
+        dom.seriesManagerCard.style.display = hasData ? 'block' : 'none';
+        dom.controlsCard.style.display = hasData ? 'block' : 'none';
+        dom.btnExportCsv.style.display = hasData ? 'inline-flex' : 'none';
+        dom.btnExportPng.style.display = hasData ? 'inline-flex' : 'none';
+        dom.chartPlaceholder.style.display = hasData ? 'none' : 'flex';
+        dom.seriesCount.textContent = state.datasets.length;
+
+        // Render Series Manager List
+        dom.seriesListContainer.innerHTML = '';
+        dom.seriesA.innerHTML = '';
+        dom.seriesB.innerHTML = '';
+
+        state.datasets.forEach((ds, idx) => {
+            // Options for Diff/Ratio
+            dom.seriesA.add(new Option(ds.label, idx));
+            dom.seriesB.add(new Option(ds.label, idx));
+
+            const item = document.createElement('div');
+            item.className = 'series-item';
+            item.innerHTML = `
+                <div class="series-item-header">
+                    <input type="color" class="series-color" value="${ds.color}">
+                    <input type="text" class="series-name-input" value="${ds.label}">
+                    <button class="btn-remove-series" title="Remover série">&times;</button>
+                </div>
+                <div class="series-item-controls">
+                    <label class="checkbox-label">
+                        <input type="checkbox" class="series-visibility" ${ds.visible ? 'checked' : ''}> Visível
+                    </label>
+                    <div class="axis-selector">
+                        <span>Eixo:</span>
+                        <select class="series-axis">
+                            <option value="y" ${ds.yAxisID === 'y' ? 'selected' : ''}>Esquerdo (Y1)</option>
+                            <option value="y1" ${ds.yAxisID === 'y1' ? 'selected' : ''}>Direito (Y2)</option>
+                        </select>
+                    </div>
+                </div>
+            `;
+
+            // Item Listeners
+            const colorInput = item.querySelector('.series-color');
+            const nameInput = item.querySelector('.series-name-input');
+            const removeBtn = item.querySelector('.btn-remove-series');
+            const visCheck = item.querySelector('.series-visibility');
+            const axisSel = item.querySelector('.series-axis');
+
+            colorInput.addEventListener('input', (e) => {
+                ds.color = e.target.value;
+                updateChart();
+            });
+
+            nameInput.addEventListener('input', (e) => {
+                ds.label = e.target.value || `Série ${idx + 1}`;
+                dom.seriesA.options[idx].text = ds.label;
+                dom.seriesB.options[idx].text = ds.label;
+                updateChart();
+            });
+
+            removeBtn.addEventListener('click', () => {
+                state.datasets.splice(idx, 1);
+                updateUI();
+            });
+
+            visCheck.addEventListener('change', (e) => {
+                ds.visible = e.target.checked;
+                updateChart();
+            });
+
+            axisSel.addEventListener('change', (e) => {
+                ds.yAxisID = e.target.value;
+                updateChart();
+            });
+
+            dom.seriesListContainer.appendChild(item);
+        });
+
+        if (state.datasets.length > 1) {
+            dom.seriesB.selectedIndex = 1;
+        }
+
+        // Set date inputs boundaries automatically
+        if (hasData && !dom.startDate.value) {
+            resetDateScope();
+        } else {
+            updateChart();
+        }
+    }
+
+    function resetDateScope() {
+        if (state.datasets.length === 0) return;
+        let minDate = new Date(8640000000000000);
+        let maxDate = new Date(-8640000000000000);
+
+        state.datasets.forEach(ds => {
+            ds.rawData.forEach(pt => {
+                if (pt.date < minDate) minDate = pt.date;
+                if (pt.date > maxDate) maxDate = pt.date;
+            });
+        });
+
+        if (minDate <= maxDate) {
+            dom.startDate.value = minDate.toISOString().split('T')[0];
+            dom.endDate.value = maxDate.toISOString().split('T')[0];
+        }
+        updateChart();
+    }
+
+    /* ==========================================================================
+       Chart Rendering & Time Series Transformations
+       ========================================================================== */
+    function updateChart() {
+        if (state.datasets.length === 0) {
+            if (state.chartInstance) {
+                state.chartInstance.destroy();
+                state.chartInstance = null;
+            }
+            return;
+        }
+
+        const period = dom.period.value;
+        const method = dom.method.value;
+        const displayMode = dom.displayMode.value;
+        const hidePoints = dom.hidePoints.checked;
+        const fillArea = dom.fillArea.checked;
+        const smoothCurves = dom.smoothCurves.checked;
+        const tension = smoothCurves ? 0.25 : 0;
+
+        const startDate = parseHtmlDate(dom.startDate.value, false);
+        const endDate = parseHtmlDate(dom.endDate.value, true);
+
+        // 1. Collect all distinct timestamp keys across visible datasets
+        const keysSet = new Set();
+        const visibleDatasets = state.datasets.filter(d => d.visible);
+
+        if (visibleDatasets.length === 0) {
+            if (state.chartInstance) {
+                state.chartInstance.destroy();
+                state.chartInstance = null;
+            }
+            return;
+        }
+
+        visibleDatasets.forEach(ds => {
+            ds.rawData.forEach(row => {
+                if (startDate && row.date < startDate) return;
+                if (endDate && row.date > endDate) return;
+
+                const key = getBucketKey(row.date, period);
+                keysSet.add(key);
+            });
+        });
+
+        const sortedKeys = Array.from(keysSet).sort();
+        const displayLabels = sortedKeys.map(k => formatBucketKey(k, dom.xAxisFormat.value, period));
+        const basePointRadius = hidePoints ? 0 : ((period === 'daily' || period === 'original') ? 1.5 : 3);
+
+        // Check if secondary Y-axis is utilized
+        let hasAxisY1 = false;
+
+        // 2. Aggregate data values for each dataset
+        let chartDatasets = visibleDatasets.map(ds => {
+            if (ds.yAxisID === 'y1') hasAxisY1 = true;
+
+            const grouped = {};
+            ds.rawData.forEach(row => {
+                if (startDate && row.date < startDate) return;
+                if (endDate && row.date > endDate) return;
+
+                const key = getBucketKey(row.date, period);
+                if (!grouped[key]) grouped[key] = [];
+                grouped[key].push(row);
+            });
+
+            let values = sortedKeys.map(key => {
+                const group = grouped[key];
+                if (!group || group.length === 0) {
+                    if (method === 'firstHalf') {
+                        const targetDate = getTargetDateForBucket(key, period);
+                        if (ds.rawData.length > 0 && targetDate < ds.rawData[0].date) return null;
+                        return getValueAtDateBinary(ds.rawData, targetDate);
+                    }
+                    return null;
+                }
+
+                if (method === 'average') {
+                    const sum = group.reduce((acc, p) => acc + p.value, 0);
+                    return sum / group.length;
+                } else if (method === 'sum') {
+                    return group.reduce((acc, p) => acc + p.value, 0);
+                } else if (method === 'last') {
+                    return group[group.length - 1].value;
+                } else if (method === 'first') {
+                    return group[0].value;
+                } else if (method === 'firstHalf') {
+                    const targetDate = getTargetDateForBucket(key, period);
+                    return getValueAtDateBinary(ds.rawData, targetDate);
+                }
+                return group[group.length - 1].value;
+            });
+
+            // Normalization mode: Base 100 on first available value
+            if (displayMode === 'indexed') {
+                const firstValid = values.find(v => v !== null && v !== 0);
+                if (firstValid) {
+                    values = values.map(v => v !== null ? (v / firstValid) * 100 : null);
+                }
+            }
+
+            return {
+                label: ds.label,
+                data: values,
+                borderColor: ds.color,
+                backgroundColor: fillArea ? `${ds.color}22` : 'transparent',
+                borderWidth: 2,
+                pointRadius: basePointRadius,
+                pointHoverRadius: basePointRadius + 3,
+                spanGaps: true,
+                fill: fillArea,
+                tension: tension,
+                yAxisID: ds.yAxisID || 'y'
+            };
+        });
+
+        // 3. Handle Difference or Ratio Operations
+        if (displayMode === 'difference' || displayMode === 'ratio') {
+            const idxA = dom.seriesA.value;
+            const idxB = dom.seriesB.value;
+
+            if (idxA !== "" && idxB !== "" && visibleDatasets[idxA] && visibleDatasets[idxB]) {
+                const dsA = chartDatasets[idxA];
+                const dsB = chartDatasets[idxB];
+                const isRatio = displayMode === 'ratio';
+
+                const computedData = sortedKeys.map((_, i) => {
+                    const valA = dsA.data[i];
+                    const valB = dsB.data[i];
+                    if (valA === null || valB === null) return null;
+                    if (isRatio) {
+                        return valB !== 0 ? (valA / valB) : null;
+                    }
+                    return valA - valB;
+                });
+
+                chartDatasets = [{
+                    label: isRatio ? `Razão (${dsA.label} / ${dsB.label})` : `Diferença (${dsA.label} - ${dsB.label})`,
+                    data: computedData,
+                    borderColor: dsA.borderColor,
+                    backgroundColor: fillArea ? `${dsA.borderColor}26` : 'transparent',
+                    borderWidth: 2.5,
+                    pointRadius: basePointRadius,
+                    spanGaps: true,
+                    fill: fillArea,
+                    tension: tension,
+                    yAxisID: 'y'
+                }];
+                hasAxisY1 = false;
+            }
+        }
+
+        // 4. Configure Scales (X and Dual Y Axes)
+        const xConfig = {
+            grid: { color: '#f1f5f9' },
+            ticks: { autoSkip: true, maxTicksLimit: 20 }
+        };
+
+        if (dom.xAxisMode.value === 'all') {
+            xConfig.ticks = { autoSkip: false };
+        } else if (dom.xAxisMode.value === 'custom') {
+            const step = parseInt(dom.xStep.value) || 1;
+            xConfig.ticks = {
+                autoSkip: false,
+                callback: function(val, index) {
+                    return index % step === 0 ? this.getLabelForValue(val) : '';
+                }
+            };
+        }
+
+        const scalesConfig = {
+            x: xConfig,
+            y: {
+                type: 'linear',
+                display: true,
+                position: 'left',
+                grid: { color: '#e2e8f0' },
+                ticks: {}
+            }
+        };
+
+        if (dom.yAxisMode.value === 'custom') {
+            scalesConfig.y.ticks.stepSize = parseFloat(dom.yStep.value) || 2;
+        }
+
+        if (hasAxisY1) {
+            scalesConfig.y1 = {
+                type: 'linear',
+                display: true,
+                position: 'right',
+                grid: { drawOnChartArea: false }, // avoid grid overlapping
+                ticks: {}
+            };
+        }
+
+        renderChart(displayLabels, chartDatasets, scalesConfig);
+    }
+
+    function renderChart(labels, datasets, scalesConfig) {
+        const ctx = dom.chartCanvas.getContext('2d');
+        if (state.chartInstance) {
+            state.chartInstance.destroy();
+        }
+
+        state.chartInstance = new Chart(ctx, {
+            type: 'line',
+            data: { labels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: scalesConfig,
+                plugins: {
+                    tooltip: {
+                        enabled: true,
+                        backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                        padding: 10,
+                        titleFont: { size: 12, weight: 'bold' },
+                        bodyFont: { size: 12 },
+                        cornerRadius: 6
+                    },
+                    legend: {
+                        position: 'top',
+                        labels: {
+                            usePointStyle: true,
+                            boxWidth: 8,
+                            padding: 14,
+                            font: { size: 12, weight: 600 }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /* ==========================================================================
+       Utility Functions: Dates & Binary Search
+       ========================================================================== */
+    function getBucketKey(d, period) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+
+        if (period === 'annual') return `${y}`;
+        if (period === 'quarterly') {
+            const q = Math.floor(d.getMonth() / 3) + 1;
+            return `${y}-Q${q}`;
+        }
+        if (period === 'monthly') return `${y}-${m}`;
+        return `${y}-${m}-${day}`;
+    }
+
+    function formatBucketKey(k, formatMode, period) {
+        const parts = k.split('-');
+        const y = parts[0];
+
+        if (parts[1] && parts[1].startsWith('Q')) {
+            return `${parts[1]}/${y}`;
+        }
+
+        const m = parts[1] || "01";
+        const d = parts[2] || "01";
+
+        if (formatMode === 'monthly') return `${m}/${y}`;
+        if (formatMode === 'annual') return y;
+        if (formatMode === 'daily') return `${d}/${m}/${y}`;
+
+        // Auto fallback
+        if (period === 'annual') return y;
+        if (period === 'monthly') return `${m}/${y}`;
+        return `${d}/${m}/${y}`;
+    }
+
+    function getTargetDateForBucket(key, period) {
+        const parts = key.split('-');
+        if (period === 'monthly') return new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, 15);
+        if (period === 'annual') return new Date(parseInt(parts[0]), 5, 30);
+        return new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+    }
+
+    function parseDate(dateStr) {
+        if (!dateStr) return new Date(NaN);
+        const str = dateStr.toString().trim();
+        const slashParts = str.split('/');
+        if (slashParts.length === 3) {
+            return new Date(parseInt(slashParts[2]), parseInt(slashParts[1]) - 1, parseInt(slashParts[0]));
+        } else if (slashParts.length === 2) {
+            return new Date(parseInt(slashParts[1]), parseInt(slashParts[0]) - 1, 1);
+        }
+
+        const dashParts = str.split('-');
+        if (dashParts.length === 3) {
+            return new Date(parseInt(dashParts[0]), parseInt(dashParts[1]) - 1, parseInt(dashParts[2].substring(0, 2)));
+        } else if (dashParts.length === 2) {
+            return new Date(parseInt(dashParts[0]), parseInt(dashParts[1]) - 1, 1);
+        }
+
+        if (/^\d{4}$/.test(str)) {
+            return new Date(parseInt(str), 0, 1);
+        }
+        return new Date(str);
+    }
+
+    function parseHtmlDate(dStr, isEnd = false) {
+        if (!dStr) return null;
+        const p = dStr.split('-');
+        return isEnd ? new Date(p[0], p[1] - 1, p[2], 23, 59, 59) : new Date(p[0], p[1] - 1, p[2]);
+    }
+
+    function parseValue(valStr) {
+        if (typeof valStr === 'number') return valStr;
+        if (!valStr) return null;
+        let s = valStr.toString().trim();
+
+        const hasComma = s.includes(',');
+        const hasDot = s.includes('.');
+        if (hasComma && hasDot) {
+            const lastComma = s.lastIndexOf(',');
+            const lastDot = s.lastIndexOf('.');
+            s = lastComma > lastDot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+        } else if (hasComma) {
+            s = s.replace(',', '.');
+        }
+        const val = parseFloat(s);
+        return isNaN(val) ? null : val;
+    }
+
+    // Binary search O(log N) for nearest chronological value
+    function getValueAtDateBinary(rawData, targetDate) {
+        if (rawData.length === 0) return null;
+        let low = 0;
+        let high = rawData.length - 1;
+        let ans = rawData[0].value;
+
+        while (low <= high) {
+            let mid = Math.floor((low + high) / 2);
+            if (rawData[mid].date <= targetDate) {
+                ans = rawData[mid].value;
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return ans;
+    }
+
+    /* ==========================================================================
+       Export Actions: CSV and High-Res PNG
+       ========================================================================== */
+    function exportToCsv() {
+        if (!state.chartInstance?.data?.labels?.length) {
+            alert("Não há dados no gráfico para exportar.");
+            return;
+        }
+
+        const labels = state.chartInstance.data.labels;
+        const datasets = state.chartInstance.data.datasets;
+
+        const headerRow = `Data;` + datasets.map(d => `"${d.label}"`).join(";");
+        const rows = labels.map((lbl, i) => {
+            const cells = [`"${lbl}"`];
+            datasets.forEach(d => {
+                const v = d.data[i];
+                cells.push(v === null || v === undefined ? "" : v.toString().replace('.', ','));
+            });
+            return cells.join(";");
+        });
+
+        const csvContent = [headerRow, ...rows].join("\r\n") + "\r\n";
+        const blob = new Blob(["\ufeff" + csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `macroseries_export_${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function exportToPng() {
+        if (!state.chartInstance) {
+            alert("Não há gráfico para exportar.");
+            return;
+        }
+
+        const canvas = dom.chartCanvas;
+        const exportCanvas = document.createElement('canvas');
+        exportCanvas.width = canvas.width;
+        exportCanvas.height = canvas.height;
+        const ctx = exportCanvas.getContext('2d');
+
+        // Solid white background
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+
+        // Draw current chart
+        ctx.drawImage(canvas, 0, 0);
+
+        const url = exportCanvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `macroseries_grafico_${new Date().toISOString().split('T')[0]}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    }
+</script>
+
+</body>
+</html>

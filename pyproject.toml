@@ -31,3 +31,10 @@ macro-lib = "macro_library.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["macro_library*"]
+
+[tool.setuptools.package-data]
+# Web GUI (HTML/CSS/JS + macrolib_bundle.js) must ship with the package
+"macro_library.web" = ["static/*", "static/vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

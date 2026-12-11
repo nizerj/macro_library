@@ -50,10 +50,36 @@ class FREDProvider:
         cache_key = f"fred_{series_id.lower()}"
 
         if use_cache:
-            cached = self.cache.get(cache_key, start_date=start_date, end_date=end_date, as_polars=as_polars)
+            cached = self.cache.get(
+                cache_key, start_date=start_date, end_date=end_date, as_polars=as_polars, check_coverage=True
+            )
             if cached is not None and len(cached) > 0:
                 return cached
 
+        try:
+            df = self._download(series_id, col_name)
+        except Exception as exc:
+            if not use_cache:
+                raise
+            return self.cache.stale_fallback(
+                cache_key, start_date, end_date, as_polars, exc, f"FRED series {series_id}"
+            )
+
+        if use_cache and len(df) > 0:
+            # fredgraph.csv always returns the full history
+            self.cache.put(cache_key, df, covers=(None, None))
+
+        if start_date:
+            df = df[df["date"] >= pd.to_datetime(start_date)]
+        if end_date:
+            df = df[df["date"] <= pd.to_datetime(end_date)]
+
+        if as_polars:
+            return pl.from_pandas(df)
+        return df
+
+    def _download(self, series_id: str, col_name: str) -> pd.DataFrame:
+        """Network download (no cache)."""
         url = self.BASE_URL.format(series_id=series_id)
 
         resp = None
@@ -81,15 +107,4 @@ class FREDProvider:
             raw_df["date"] = pd.to_datetime(raw_df[date_col], errors="coerce")
             raw_df[col_name] = pd.to_numeric(raw_df[val_col], errors="coerce")
             df = raw_df[["date", col_name]].dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
-
-        if use_cache and len(df) > 0:
-            self.cache.put(cache_key, df)
-
-        if start_date:
-            df = df[df["date"] >= pd.to_datetime(start_date)]
-        if end_date:
-            df = df[df["date"] <= pd.to_datetime(end_date)]
-
-        if as_polars:
-            return pl.from_pandas(df)
         return df

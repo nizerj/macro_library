@@ -1,172 +1,501 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Macro Library — Time-Series Explorer & Spread Viewer</title>
-  <link rel="stylesheet" href="/static/style.css" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>MacroSeries Studio - Macro Library</title>
+
+    <!-- Theme before first paint (no flash): saved choice, else the system setting -->
+    <script>
+        (function () {
+            var theme = 'light';
+            try {
+                theme = localStorage.getItem('macrolib.theme') ||
+                    (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                if (localStorage.getItem('macrolib.sidebarCollapsed') === '1') document.documentElement.classList.add('sidebar-collapsed');
+            } catch (e) { /* storage unavailable */ }
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
+
+    <!-- Chart.js & PapaParse: local copy first (static/vendor), then CDN; if both
+         fail (offline), app.js uses the built-in fallbacks from fallbacks.js -->
+    <script>
+        function macrolibCdnFallback(el, url) {
+            var s = document.createElement('script');
+            s.src = url;
+            document.head.appendChild(s);
+        }
+    </script>
+    <script src="vendor/chart.umd.min.js"
+            onerror="macrolibCdnFallback(this, 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js')"></script>
+    <script src="vendor/papaparse.min.js"
+            onerror="macrolibCdnFallback(this, 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js')"></script>
+
+    <!-- Relative paths: work when served by `macro-lib gui` and when opened directly from disk -->
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top-header">
-    <div>
-      <h1>Macro Library</h1>
-      <p class="subtitle">Local Macroeconomic Time-Series Explorer (124 National &amp; Global Series)</p>
+
+<!-- ===================================================================== Header -->
+<header class="app-header">
+    <button id="btnToggleSidebar" class="icon-btn" type="button" title="Show / hide the side menu  ( [ )" aria-label="Toggle side menu" aria-controls="sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <div class="brand">
+        <span class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 8-10"/><path d="M14 5h6v6"/></svg>
+        </span>
+        <div class="brand-text">
+            <h1>MacroSeries Studio</h1>
+            <p>macro_library: BCB, Ipeadata, FRED, Yahoo, B3 &middot; SGS codes &middot; CSV</p>
+        </div>
     </div>
-    <div class="header-meta">
-      <span id="catalog-count">124 series available</span>
+    <div class="header-status">
+        <span class="status-badge" id="backendStatusBadge">
+            <span class="status-dot"></span>
+            <span id="backendStatusText">Checking backend...</span>
+        </span>
+        <span class="demo-badge" id="demoBadge" style="display: none;" title="The server runs with --demo: synthetic data, not real!">DEMO DATA</span>
     </div>
-  </header>
+    <div class="header-actions">
+        <button id="btnExportCsv" class="btn btn-ghost" type="button" style="display:none;" title="Download the chart's data as CSV">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span class="btn-label">CSV</span>
+        </button>
+        <button id="btnExportPng" class="btn btn-ghost" type="button" style="display:none;" title="Download the chart as a PNG image">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <span class="btn-label">PNG</span>
+        </button>
+        <button id="btnTheme" class="icon-btn" type="button" title="Dark / light mode" aria-label="Toggle dark mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+        </button>
+    </div>
+</header>
 
-  <main class="layout">
-    <!-- Left Sidebar: Selection & Filters -->
-    <aside class="sidebar">
-      <section class="panel">
-        <h2>1. Find &amp; Select Series (Up to 3)</h2>
+<div class="workspace">
+    <!-- ============================================== Collapsed side menu: icon rail -->
+    <nav class="sidebar-rail" id="sidebarRail" aria-label="Side menu sections"></nav>
 
-        <label for="search-input">Search by name or code</label>
-        <input type="text" id="search-input" placeholder="e.g. Selic, IPCA, Treasury, Brent..." />
+    <!-- ================================================================ Side menu -->
+    <aside class="sidebar" id="sidebar" aria-label="Data and series">
+        <!-- Python engine: local server or Python inside the browser (Pyodide) -->
+        <section class="card collapsible" id="engineCard">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    <h3>Python Engine</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <span id="engineModeTag" class="mode-tag">...</span>
+            </div>
+            <div class="card-body">
+                <p id="engineSummary" class="engine-summary">Looking for the local server...</p>
+                <div id="engineActions" class="engine-actions" style="display: none;">
+                    <button id="btnStartPyodide" class="btn btn-success btn-sm" type="button" title="Runs the macro_library library inside this page (Pyodide/WebAssembly). Needs internet the first time.">
+                        &#9654; Start Python in the browser
+                    </button>
+                    <button id="btnRetryServer" class="btn btn-outline btn-sm" type="button" title="Look again for a server started with 'macro-lib gui'">&#8635; Reconnect to server</button>
+                </div>
+                <label class="checkbox-label small">
+                    <input type="checkbox" id="autoStartPyodide"> Start Python in the browser automatically when no server is found
+                </label>
+                <div class="progress-indicator" id="engineProgress">
+                    <div class="spinner"></div>
+                    <span id="engineProgressText"></span>
+                </div>
+                <details class="engine-help">
+                    <summary>Which mode should I use?</summary>
+                    <ul>
+                        <li><strong>Local server</strong> (<code>start_gui</code> / <code>macro-lib gui</code>): complete &mdash; every provider (BCB, Ipeadata, FRED, Yahoo, B3) and a disk cache.</li>
+                        <li><strong>Python in the browser</strong>: no terminal needed. Downloads Pyodide + pandas (~30&nbsp;MB, kept in the browser cache) and runs macro_library right here. Limited to what the browser may access (CORS): BCB works, FRED/Yahoo/B3 do not.</li>
+                        <li><strong>No Python</strong>: catalog search, BCB series straight from the browser, CSVs, links and imported backlogs.</li>
+                        <li><strong>Offline</strong>: import a data backlog (below) &mdash; every series it contains works without internet.</li>
+                    </ul>
+                </details>
+            </div>
+        </section>
 
-        <div class="filter-row">
-          <div>
-            <label for="domain-select">Region</label>
-            <select id="domain-select">
-              <option value="all">All (124)</option>
-              <option value="National">Brazil (73)</option>
-              <option value="International">Global (51)</option>
-            </select>
-          </div>
-          <div>
-            <label for="category-select">Category</label>
-            <select id="category-select">
-              <option value="all">All Categories</option>
-            </select>
-          </div>
-        </div>
+        <!-- macro_library catalog: search & selection -->
+        <section class="card collapsible" id="catalogCard">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    <h3>Series Catalog</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <span class="count-pill"><span id="catalogSelectedCount">0</span> selected</span>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="catalogSearch">Search by name, code or description <kbd title="Keyboard shortcut">/</kbd></label>
+                    <input type="search" id="catalogSearch" placeholder="e.g. Selic, IPCA, Treasury, Brent..." autocomplete="off">
+                </div>
 
-        <div class="selected-box">
-          <div class="selected-header">
-            <span>Selected (<span id="selected-counter">0</span>/3)</span>
-            <button type="button" id="clear-btn" class="link-btn">Clear all</button>
-          </div>
-          <div id="selected-tags" class="tags-container"></div>
-          <p id="limit-msg" class="limit-msg" hidden>Maximum of 3 series selected.</p>
-        </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="catalogDomain">Region</label>
+                        <select id="catalogDomain"><option value="all">All</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="catalogCategory">Category</label>
+                        <select id="catalogCategory"><option value="all">All categories</option></select>
+                    </div>
+                </div>
 
-        <div id="series-list" class="series-list"></div>
-      </section>
+                <div class="form-group">
+                    <label for="catalogStartDate">Download data from</label>
+                    <input type="date" id="catalogStartDate" value="2001-01-01">
+                </div>
 
-      <section class="panel">
-        <h2>2. Date Range &amp; Rolling Window</h2>
-        <div class="filter-row">
-          <div>
-            <label for="start-date">Start Date</label>
-            <input type="date" id="start-date" value="2020-01-01" />
-          </div>
-          <div>
-            <label for="end-date">End Date</label>
-            <input type="date" id="end-date" value="2025-12-31" />
-          </div>
-        </div>
+                <div class="catalog-meta">
+                    <span id="catalogResultCount">Loading catalog...</span>
+                    <button id="btnCatalogClear" class="link-btn" type="button">Unselect all</button>
+                </div>
+                <div id="catalogList" class="catalog-list"></div>
 
-        <label for="rolling-window">Rolling Average Window (business days)</label>
-        <select id="rolling-window">
-          <option value="5">5 days (1 week)</option>
-          <option value="21" selected>21 days (~1 month)</option>
-          <option value="63">63 days (~3 months)</option>
-          <option value="252">252 days (~1 year)</option>
-        </select>
+                <div class="progress-indicator" id="catalogProgress">
+                    <div class="spinner"></div>
+                    <span id="catalogProgressText"></span>
+                </div>
+            </div>
+        </section>
 
-        <hr class="divider" />
+        <!-- Saved combinations: name and keep a chart (series + settings + result) -->
+        <section class="card collapsible" id="viewsCard">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                    <h3>Saved Combinations</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <span class="count-pill"><span id="viewsCount">0</span></span>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="viewName">Save the current chart as</label>
+                    <div class="inline-row">
+                        <input type="text" id="viewName" placeholder="e.g. Real Interest Rate" maxlength="80">
+                        <button id="btnSaveView" class="btn btn-primary" type="button">Save</button>
+                    </div>
+                    <label class="checkbox-label small">
+                        <input type="checkbox" id="viewAddToCatalog"> Also add the result to the Series Catalog (as a user series)
+                    </label>
+                    <div class="help-text">Keeps the series, their colours / axes / transformations, the chart settings and the
+                        plotted result<span id="viewsStorageNote"></span>.</div>
+                </div>
+                <div id="viewsList" class="views-list"></div>
+                <div class="inline-row views-io">
+                    <button id="btnImportViews" class="btn btn-outline btn-sm" type="button">&#8679; Import (.json)</button>
+                    <button id="btnExportViews" class="btn btn-outline btn-sm" type="button">&#8681; Export all (.json)</button>
+                </div>
+                <input type="file" id="viewsFileInput" accept=".json,application/json" style="display: none;">
+            </div>
+        </section>
 
-        <h2>3. Juxtaposed Pair &amp; Difference</h2>
-        <p class="help-text">Choose two of your selected series to see them juxtaposed and plot <strong>Series A minus Series B</strong>:</p>
-        <div class="filter-row">
-          <div>
-            <label for="pair-a">Series A</label>
-            <select id="pair-a"></select>
-          </div>
-          <div>
-            <label for="pair-b">Series B</label>
-            <select id="pair-b"></select>
-          </div>
-        </div>
+        <!-- Data backlog: save every series for offline use / import it back -->
+        <section class="card collapsible" id="backlogCard">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+                    <h3>Data Backlog (offline)</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="backlogFormat">Run and save every series into <code>data_backlog</code></label>
+                    <div class="inline-row">
+                        <select id="backlogFormat" class="select-compact" title="Archive format">
+                            <option value="zip" selected>.zip</option>
+                            <option value="tar.gz">.tar.gz</option>
+                        </select>
+                        <button id="btnRunBacklog" class="btn btn-primary btn-sm" type="button">&#9654; Run and save</button>
+                        <button id="btnCancelBacklog" class="btn btn-outline btn-sm" type="button" style="display: none;">Cancel</button>
+                    </div>
+                    <div class="help-text" id="backlogScope"></div>
+                    <div class="help-text">Uses the catalog's "Download data from" date. User series are included.</div>
+                </div>
+                <div class="progress-indicator" id="backlogProgress">
+                    <div class="spinner"></div>
+                    <span id="backlogProgressText"></span>
+                </div>
 
-        <button type="button" id="update-btn" class="primary-btn">Update Charts &amp; Data</button>
-        <div id="status-msg" class="status-msg"></div>
-      </section>
+                <hr class="card-divider">
+
+                <div class="form-group">
+                    <div class="inline-row">
+                        <button id="btnImportBacklog" class="btn btn-outline btn-sm" type="button">&#8679; Import backlog (.zip / .tar.gz)</button>
+                        <button id="btnImportBacklogFolder" class="btn btn-outline btn-sm" type="button" title="Choose a data_backlog / data_backlog_python folder">&#128193; Import folder</button>
+                    </div>
+                    <input type="file" id="backlogFileInput" accept=".zip,.tgz,.gz,.tar" style="display: none;">
+                    <input type="file" id="backlogFolderInput" webkitdirectory directory multiple style="display: none;">
+                    <div class="included-backlog" id="includedBacklogRow" style="display: none;">
+                        <button id="btnLoadIncluded" class="btn btn-success btn-sm" type="button">&#9654; Load included backlog</button>
+                        <span class="help-text" id="includedBacklogInfo"></span>
+                    </div>
+                    <p class="backlog-status"><span id="backlogStatus">No backlog imported.</span>
+                        <button id="btnClearBacklog" class="link-btn" type="button" style="display: none;">Remove</button></p>
+                    <label class="checkbox-label small">
+                        <input type="checkbox" id="backlogPreferLocal" checked> Use backlog data before downloading (fast, no internet)
+                    </label>
+                    <div class="help-text">Tip: the project folder contains <code>data_backlog.zip</code> with real data for offline use.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Add Series via SGS / URL -->
+        <section class="card collapsible" id="addSeriesCard">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m8-8H4"/></svg>
+                    <h3>Add Series (SGS / Link)</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="sgsInput">SGS code or URL</label>
+                    <div class="inline-row">
+                        <input type="text" id="sgsInput" placeholder="e.g. 432 or a https://... link">
+                        <button id="btnAddSeries" class="btn btn-primary" type="button">Add</button>
+                    </div>
+                    <div class="help-text">Type a Central Bank (BCB SGS) series code (e.g. 432 for Selic, 4537 for DBGG) or paste a direct CSV link.</div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="sgsStartDate">Start date (SGS)</label>
+                        <input type="date" id="sgsStartDate" value="2001-01-01">
+                    </div>
+                    <div class="form-group">
+                        <label for="sgsCustomName">Optional name</label>
+                        <input type="text" id="sgsCustomName" placeholder="Automatic if empty">
+                    </div>
+                </div>
+
+                <div class="progress-indicator" id="fetchProgress">
+                    <div class="spinner"></div>
+                    <span id="progressText">Loading series from the Central Bank...</span>
+                </div>
+
+                <div class="presets-wrapper">
+                    <div class="preset-title">Quick macro series</div>
+                    <div class="presets-grid">
+                        <button type="button" class="chip" data-code="432" data-name="Taxa Selic Meta (% a.a.)"><code>432</code> Selic Meta</button>
+                        <button type="button" class="chip" data-code="25053" data-name="Custo Médio DPF 12M (% a.a.)"><code>25053</code> Custo DPF</button>
+                        <button type="button" class="chip" data-code="4537" data-name="DBGG (% do PIB)"><code>4537</code> DBGG</button>
+                        <button type="button" class="chip" data-code="4504" data-name="DLSP (% do PIB)"><code>4504</code> DLSP</button>
+                        <button type="button" class="chip" data-code="11" data-name="CDI Diário (% a.a.)"><code>11</code> CDI</button>
+                        <button type="button" class="chip" data-code="433" data-name="IPCA Mensal (%)"><code>433</code> IPCA</button>
+                        <button type="button" class="chip" data-code="1" data-name="Câmbio USD/BRL (PTAX)"><code>1</code> USD/BRL</button>
+                        <button type="button" class="chip" data-code="24363" data-name="IBC-Br (Atividade)"><code>24363</code> IBC-Br</button>
+                        <button type="button" class="chip" data-code="13522" data-name="Meta Inflação (% a.a.)"><code>13522</code> Meta Inflação</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Upload Local CSV Files -->
+        <section class="card collapsible" id="csvCard">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                    <h3>Import CSV Files</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="dropzone" id="dropZone" role="button" tabindex="0" onclick="document.getElementById('csvFileInput').click()">
+                    <input type="file" id="csvFileInput" accept=".csv,.zip,.tgz,.gz" multiple style="display: none;">
+                    <strong>Click to choose or drag CSV files here</strong>
+                    <p>Multiple files; comma or semicolon separated. data_backlog archives (.zip / .tar.gz) are imported as a backlog.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Loaded Series Manager -->
+        <section class="card collapsible" id="seriesManagerCard" style="display: none;">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                    <h3>Active Series</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <span class="count-pill"><span id="seriesCount">0</span></span>
+                <button id="btnClearAll" class="btn btn-danger-outline btn-sm" type="button">Clear</button>
+            </div>
+            <div class="card-body">
+                <div class="series-list" id="seriesListContainer"></div>
+            </div>
+        </section>
     </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-    <!-- Main Content: Summary Cards & Charts -->
-    <section class="content">
-      <!-- Summary Stats Table -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Summary Statistics &amp; Latest Values</h2>
-          <label class="checkbox-label">
-            <input type="checkbox" id="show-rolling-toggle" checked />
-            Show rolling average overlay
-          </label>
-        </div>
-        <div class="table-wrap">
-          <table id="stats-table">
-            <thead>
-              <tr>
-                <th>Series</th>
-                <th>Category</th>
-                <th>Unit</th>
-                <th>First</th>
-                <th>Latest</th>
-                <th>Change</th>
-                <th>Min</th>
-                <th>Max</th>
-                <th>Mean</th>
-              </tr>
-            </thead>
-            <tbody id="stats-tbody">
-              <tr><td colspan="9" class="empty-cell">Loading series data...</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <!-- ============================================================ Main: chart -->
+    <main class="main-content">
+        <section class="chart-card" id="chartCard">
+            <div class="chart-toolbar">
+                <h2>Chart</h2>
+                <div class="chart-toolbar-actions">
+                    <button id="btnQuickSave" class="btn btn-ghost btn-sm" type="button" title="Save this chart as a named combination" style="display: none;">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                        <span>Save combination</span>
+                    </button>
+                    <button id="btnFullscreen" class="icon-btn" type="button" title="Full screen chart" aria-label="Full screen chart">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                    </button>
+                </div>
+            </div>
+            <div id="chartNotes" class="chart-notes"></div>
+            <div class="chart-wrapper">
+                <canvas id="mainChart"></canvas>
+                <div id="chartPlaceholder" class="empty-placeholder">
+                    <div class="empty-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 8-10"/><path d="M14 5h6v6"/></svg>
+                    </div>
+                    <h3>No series loaded</h3>
+                    <p>Pick series in the catalog, type a Central Bank code (e.g. 432), click a quick series or import a CSV file / data backlog.</p>
+                    <div class="empty-actions">
+                        <button id="btnEmptySearch" class="btn btn-primary btn-sm" type="button">Search the catalog</button>
+                        <button id="btnEmptyBacklog" class="btn btn-outline btn-sm" type="button">Import a backlog</button>
+                    </div>
+                </div>
+            </div>
+        </section>
 
-      <!-- Chart 1: Up to 3 Selected Series -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Selected Time-Series (Up to 3)</h2>
-          <span class="chart-note" id="selected-chart-subtitle">Raw observations &amp; rolling mean</span>
-        </div>
-        <div class="canvas-container">
-          <canvas id="chart-selected" width="860" height="270"></canvas>
-        </div>
-        <div id="legend-selected" class="chart-legend"></div>
-      </div>
+        <!-- Parameters and Controls -->
+        <section class="card collapsible" id="controlsCard" style="display: none;">
+            <div class="card-header">
+                <button class="card-toggle" type="button" aria-expanded="true">
+                    <svg class="card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+                    <h3>Aggregation &amp; Display Settings</h3>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="controls-grid">
+                    <div class="form-group">
+                        <label for="startDate">Start date</label>
+                        <input type="date" id="startDate">
+                    </div>
+                    <div class="form-group">
+                        <label for="endDate">End date</label>
+                        <input type="date" id="endDate">
+                    </div>
+                    <div class="form-group">
+                        <label for="period">Frequency</label>
+                        <select id="period">
+                            <option value="original">Original</option>
+                            <option value="daily">Daily</option>
+                            <option value="monthly" selected>Monthly</option>
+                            <option value="quarterly">Quarterly</option>
+                            <option value="annual">Annual</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="method">Aggregation rule</label>
+                        <select id="method">
+                            <option value="average" selected>Period average</option>
+                            <option value="last">Last value (close)</option>
+                            <option value="first">First value</option>
+                            <option value="sum">Sum</option>
+                            <option value="firstHalf">Value at mid-period</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="displayMode">Display mode</label>
+                        <select id="displayMode">
+                            <option value="normal" selected>Individual series</option>
+                            <option value="difference">Difference (A - B)</option>
+                            <option value="ratio">Ratio (A / B)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="transformMode">Transformation</label>
+                        <select id="transformMode" title="Applied to every series unless a series sets its own (in Active Series)">
+                            <option value="none" selected>Levels (none)</option>
+                            <option value="rebased_100">Rebased (first = 100)</option>
+                            <option value="zscore">Z-score</option>
+                            <option value="yoy_pct">Year-over-year %</option>
+                            <option value="accum_12m">12-month compounded %</option>
+                            <option value="auto">Auto: comparable units</option>
+                        </select>
+                        <div class="help-text" id="transformHelp"></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="xAxisFormat">X-axis format</label>
+                        <select id="xAxisFormat">
+                            <option value="auto" selected>Automatic</option>
+                            <option value="daily">Day/Month/Year</option>
+                            <option value="monthly">Month/Year</option>
+                            <option value="annual">Year only</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="xAxisMode">X-axis labels</label>
+                        <select id="xAxisMode">
+                            <option value="auto" selected>Optimized (automatic)</option>
+                            <option value="all">Every point</option>
+                            <option value="custom">Every N labels</option>
+                        </select>
+                        <input type="number" id="xStep" value="5" min="1" style="display: none;" placeholder="X step">
+                    </div>
+                    <div class="form-group">
+                        <label for="yAxisMode">Left Y-axis scale</label>
+                        <select id="yAxisMode">
+                            <option value="auto" selected>Automatic</option>
+                            <option value="custom">Fixed step</option>
+                        </select>
+                        <input type="number" id="yStep" value="2" min="0.01" step="any" style="display: none;" placeholder="Y step">
+                    </div>
 
-      <!-- Chart 2: Two Series Juxtaposed -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Juxtaposed Comparison (Series A vs Series B)</h2>
-          <span class="chart-note" id="juxtaposed-subtitle">Select at least 2 series to compare</span>
-        </div>
-        <div class="canvas-container">
-          <canvas id="chart-juxtaposed" width="860" height="260"></canvas>
-        </div>
-        <div id="legend-juxtaposed" class="chart-legend"></div>
-      </div>
+                    <!-- Operation Banner (A - B or A / B) -->
+                    <div class="diff-banner" id="diffControlsContainer" style="display: none;">
+                        <div class="form-group">
+                            <label for="seriesA">Series A (base)</label>
+                            <select id="seriesA"></select>
+                        </div>
+                        <div id="opSymbol" class="op-symbol">-</div>
+                        <div class="form-group">
+                            <label for="seriesB">Series B</label>
+                            <select id="seriesB"></select>
+                        </div>
+                        <div id="diffNote" class="diff-note"></div>
+                    </div>
 
-      <!-- Chart 3: Difference (Series A minus Series B) -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Difference Spread (Series A minus Series B)</h2>
-          <span class="chart-note" id="diff-subtitle">Exact difference (A &minus; B) and rolling average</span>
-        </div>
-        <div class="canvas-container">
-          <canvas id="chart-difference" width="860" height="250"></canvas>
-        </div>
-        <div id="legend-difference" class="chart-legend"></div>
-      </div>
-    </section>
-  </main>
+                    <!-- Visual Options -->
+                    <div class="toggles-row">
+                        <label class="checkbox-label switch"><input type="checkbox" id="hidePoints"> Continuous line (no points)</label>
+                        <label class="checkbox-label switch"><input type="checkbox" id="fillArea"> Shaded area fill</label>
+                        <label class="checkbox-label switch"><input type="checkbox" id="smoothCurves" checked> Smooth curves</label>
+                        <label class="checkbox-label switch" title="Series with a different unit go to the right axis (overrides the per-series axis choice)">
+                            <input type="checkbox" id="dualAxisAuto"> Dual Y axis (auto by unit)
+                        </label>
+                        <label class="checkbox-label switch" title="Monthly/quarterly series are plotted from the date they are published (end of the period + release lag), so comparisons never use data before it was known">
+                            <input type="checkbox" id="publicationLags"> Align by publication date (no look-ahead)
+                        </label>
+                        <button id="btnResetDates" class="btn btn-outline btn-sm" type="button">Reset period</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
 
-  <script src="/static/app.js"></script>
+<!-- Notifications (non-blocking messages) -->
+<div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="false"></div>
+
+<!-- Layout/theme/notifications, offline fallbacks, backlog archives, transforms,
+     library sources + catalog, then the app -->
+<script src="ui.js"></script>
+<script src="fallbacks.js"></script>
+<script src="archive.js"></script>
+<script src="transforms.js"></script>
+<script src="macrolib_bundle.js"></script>
+<script src="app.js"></script>
+
 </body>
 </html>

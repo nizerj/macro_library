@@ -1,5 +1,6 @@
 """
-Tests for the 124-series catalog, providers, rolling indicators, and simple HTML+JS web GUI.
+Tests for the 124-series catalog, providers, and rolling indicators.
+(Web GUI tests live in test_web_gui.py.)
 """
 
 import tempfile
@@ -14,7 +15,6 @@ from macro_library.data.cache import CacheManager
 from macro_library.indicators.inflation import InflationEngine
 from macro_library.indicators.interest_rate import InterestRateEngine
 from macro_library.indicators.rolling import RollingEngine
-from macro_library.web.server import create_app
 
 
 def test_complete_124_series_catalog():
@@ -75,34 +75,3 @@ def test_inflation_and_interest_indicators():
     df_rates = InterestRateEngine.compute_all(df_inf)
     assert "REAL_SELIC_EX_POST" in df_rates.columns
     assert "SELIC_CDI_SPREAD_BPS" in df_rates.columns
-
-
-def test_web_gui_endpoints():
-    app = create_app()
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        # Index HTML
-        res_html = client.get("/")
-        assert res_html.status_code == 200
-        assert b"Macro Library" in res_html.data
-        assert b"Series A minus Series B" in res_html.data
-
-        # Catalog API
-        res_cat = client.get("/api/catalog")
-        assert res_cat.status_code == 200
-        cat_json = res_cat.get_json()
-        assert cat_json["total"] == 124
-        assert len(cat_json["indicators"]) == 124
-
-        # Series & Difference API (using cached SELIC_OVER, CDI, USD_BRL)
-        res_ser = client.get(
-            "/api/series?indicators=SELIC_OVER,CDI,USD_BRL&start=2024-01-01&end=2024-03-01&window=5&diff_a=SELIC_OVER&diff_b=CDI"
-        )
-        assert res_ser.status_code == 200
-        ser_json = res_ser.get_json()
-        assert len(ser_json["selected"]) == 3
-        assert "comparison" in ser_json
-        if ser_json["comparison"] is not None:
-            assert ser_json["comparison"]["series_a"] == "SELIC_OVER"
-            assert ser_json["comparison"]["series_b"] == "CDI"
-            assert "difference" in ser_json["comparison"]

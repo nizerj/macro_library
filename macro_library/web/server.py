@@ -1,199 +1,202 @@
 """
-Lightweight Flask server for Macro Library HTML+JS GUI.
-Allows selecting up to 3 time-series, filtering by category/search,
-selecting a date range, computing rolling indicators, and comparing
-two series juxtaposed along with their difference (A minus B).
+Flask server for the Macro Library web GUI (MacroSeries Studio).
+
+Serves the static GUI (``static/``) and a JSON API backed by the library:
+
+* ``/api/status``    backend health, provider availability, cache size
+* ``/api/catalog``   the 124-indicator catalog (search / domain / category filters)
+* ``/api/indicator`` raw observations of one catalog indicator (via ``DataEngine``)
+* ``/api/sgs``       any BCB SGS code (via ``BCBProvider``; long ranges are chunked)
+* ``/api/fetch_url`` CORS-free proxy for remote CSV links
+* ``/api/series``    up to 3 series aligned daily + rolling mean + A-B spread, with
+                     optional transformation and publication-date alignment
+* ``/api/views``     saved combinations (GET the list, POST the whole list)
+* ``/api/included_backlog``  the project's data_backlog.zip, if present
+* ``/api/heartbeat``, ``/api/goodbye``  open GUI tabs (server stops when the last closes)
+
+The same payloads are produced in the browser by the Pyodide runtime; both go
+through ``macro_library.web.api`` so they cannot drift apart.
 """
 
 from pathlib import Path
-import numpy as np
-import pandas as pd
-from flask import Flask, jsonify, request, send_from_directory
-from macro_library.data.catalog import DataCatalog, INDICATORS, Category
+from typing import Optional
+
+import datetime
+import os
+
+import requests
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+
+from macro_library.config import DEFAULT_USER_AGENT, REQUEST_TIMEOUT
 from macro_library.data.engine import DataEngine
 from macro_library.timeseries.harmonizer import TimeSeriesHarmonizer
-from macro_library.indicators.rolling import RollingEngine
+from macro_library.web import api
+from macro_library.web.bundle import BUNDLE_FILENAME, build_bundle
+from macro_library.web.views import default_views_file, load_views, save_views
 
 STATIC_DIR = Path(__file__).parent / "static"
-
-app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
-engine = DataEngine()
-harmonizer = TimeSeriesHarmonizer()
+# The project folder (the one with README.md / data_backlog.zip) when running from source
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
-@app.route("/")
-def index():
-    return send_from_directory(str(STATIC_DIR), "index.html")
+def default_included_backlog() -> Path:
+    return Path(os.environ.get("MACRO_LIB_INCLUDED_BACKLOG", PROJECT_ROOT / "data_backlog.zip"))
 
 
-@app.route("/api/catalog", methods=["GET"])
-def get_catalog():
-    """Return all 124 indicators with categories for easy filtering and search."""
-    domain_filter = request.args.get("domain")
-    category_filter = request.args.get("category")
-    search_q = request.args.get("search")
-
-    if search_q:
-        items = DataCatalog.search(search_q)
-    else:
-        items = DataCatalog.list_all()
-
-    if domain_filter and domain_filter.lower() != "all":
-        items = [m for m in items if m.domain.value.lower() == domain_filter.lower()]
-    if category_filter and category_filter.lower() != "all":
-        items = [m for m in items if m.category.value.lower() == category_filter.lower()]
-
-    categories = [c.value for c in Category]
-    result = [
-        {
-            "id": m.id,
-            "name": m.name,
-            "domain": m.domain.value,
-            "category": m.category.value,
-            "frequency": m.frequency.value,
-            "source_entity": m.source_entity,
-            "primary_metric": m.primary_metric,
-            "code": m.code,
-            "provider": m.provider.value,
-            "description": m.description,
-        }
-        for m in items
-    ]
-    return jsonify({
-        "total": len(result),
-        "categories": categories,
-        "indicators": result,
-    })
-
-
-@app.route("/api/series", methods=["GET"])
-def get_series():
+def create_app(
+    engine: Optional[DataEngine] = None,
+    views_file: Optional[Path] = None,
+    included_backlog: Optional[Path] = None,
+) -> Flask:
     """
-    Fetch up to 3 temporal series, align to daily timeline, compute rolling indicators,
-    and optionally compute the difference between two chosen series (diff_a minus diff_b).
+    Build the GUI app. ``engine`` defaults to a ``DataEngine`` with the on-disk
+    cache; ``views_file`` / ``included_backlog`` default to
+    ``macrolib_saved_views.json`` (current folder) / the project's data_backlog.zip.
     """
-    indicators_param = request.args.get("indicators", "")
-    start_date = request.args.get("start")
-    end_date = request.args.get("end")
-    rolling_window = int(request.args.get("window", "21"))
-    diff_a = request.args.get("diff_a", "").strip().upper()
-    diff_b = request.args.get("diff_b", "").strip().upper()
+    engine = engine if engine is not None else DataEngine()
+    views_path = Path(views_file) if views_file else default_views_file()
+    backlog_path = Path(included_backlog) if included_backlog else default_included_backlog()
+    harmonizer = TimeSeriesHarmonizer()
 
-    if not indicators_param:
-        return jsonify({"error": "Please select at least 1 series."}), 400
+    # static_url_path="" serves static/ at the site root, so index.html can use
+    # relative links that work both over HTTP and when opened from disk (file://).
+    app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
+    app.config["MACROLIB_ENGINE"] = engine
 
-    keys = []
-    for k in indicators_param.split(","):
-        k_clean = k.strip().upper()
-        if k_clean and k_clean not in keys:
-            keys.append(k_clean)
+    def _error(message: str, status: int):
+        return jsonify({"error": message}), status
 
-    # Enforce maximum of 3 series
-    keys = keys[:3]
-    if not keys:
-        return jsonify({"error": "No valid series identifiers provided."}), 400
+    @app.after_request
+    def _cors(resp):
+        # Lets the GUI reach this server even when index.html is opened from disk.
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Access-Control-Max-Age"] = "600"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        return resp
 
-    df_raw = engine.fetch_multiple(keys, start_date=start_date, end_date=end_date)
-    if df_raw.empty or "date" not in df_raw.columns:
-        return jsonify({
-            "dates": [],
-            "series": {},
-            "rolling_mean": {},
-            "stats": {},
-            "comparison": None,
-        })
+    @app.route("/")
+    def index():
+        return send_from_directory(str(STATIC_DIR), "index.html")
 
-    df = harmonizer.align_to_daily(df_raw, apply_publication_lags=False, ffill=True)
-    if start_date:
-        df = df[df["date"] >= pd.to_datetime(start_date)]
-    if end_date:
-        df = df[df["date"] <= pd.to_datetime(end_date)]
-    df = df.sort_values("date").reset_index(drop=True)
+    @app.route(f"/{BUNDLE_FILENAME}")
+    def bundle_js():
+        # Always current with the installed library (the on-disk copy is for file:// use).
+        return Response(build_bundle(), mimetype="text/javascript")
 
-    # Compute rolling statistics
-    df_rolled = RollingEngine.rolling_stats(df, columns=keys, window=rolling_window)
+    @app.route("/api/status", methods=["GET"])
+    def get_status():
+        payload = api.status_payload(engine, runtime="server")
+        payload["included_backlog"] = _included_backlog_info()
+        payload["auto_exit"] = app.config.get("MACROLIB_WATCHDOG") is not None
+        payload["views_file"] = str(views_path.resolve())
+        return jsonify(payload)
 
-    dates = df_rolled["date"].dt.strftime("%Y-%m-%d").tolist()
-    series_out = {}
-    rolling_mean_out = {}
-    stats_out = {}
+    # ---- open GUI tabs (the server stops when the last one closes, see lifecycle.py)
+    @app.route("/api/heartbeat", methods=["GET", "POST"])
+    def heartbeat():
+        watchdog = app.config.get("MACROLIB_WATCHDOG")
+        open_tabs = watchdog.heartbeat(request.args.get("client", "anonymous")) if watchdog else None
+        return jsonify({"ok": True, "auto_exit": watchdog is not None, "open_tabs": open_tabs})
 
-    for k in keys:
-        if k in df_rolled.columns:
-            s = pd.to_numeric(df_rolled[k], errors="coerce")
-            sma_col = f"{k}_SMA_{rolling_window}"
-            s_sma = pd.to_numeric(df_rolled[sma_col], errors="coerce") if sma_col in df_rolled.columns else s
+    @app.route("/api/goodbye", methods=["GET", "POST"])
+    def goodbye():
+        watchdog = app.config.get("MACROLIB_WATCHDOG")
+        open_tabs = watchdog.goodbye(request.args.get("client", "anonymous")) if watchdog else None
+        return jsonify({"ok": True, "open_tabs": open_tabs})
 
-            series_out[k] = [round(float(v), 6) if pd.notna(v) else None for v in s]
-            rolling_mean_out[k] = [round(float(v), 6) if pd.notna(v) else None for v in s_sma]
+    # ---- saved combinations
+    @app.route("/api/views", methods=["GET"])
+    def get_views():
+        return jsonify({"views": load_views(views_path), "file": str(views_path.resolve())})
 
-            valid = s.dropna()
-            if len(valid) > 0:
-                first_v = float(valid.iloc[0])
-                last_v = float(valid.iloc[-1])
-                meta = INDICATORS.get(k)
-                stats_out[k] = {
-                    "id": k,
-                    "name": meta.name if meta else k,
-                    "category": meta.category.value if meta else "",
-                    "unit": meta.primary_metric if meta else "",
-                    "source": meta.source_entity if meta else "",
-                    "latest": round(last_v, 4),
-                    "first": round(first_v, 4),
-                    "change": round(last_v - first_v, 4),
-                    "min": round(float(valid.min()), 4),
-                    "max": round(float(valid.max()), 4),
-                    "mean": round(float(valid.mean()), 4),
-                    "std": round(float(valid.std()), 4) if len(valid) > 1 else 0.0,
-                    "count": int(len(valid)),
-                }
+    @app.route("/api/views", methods=["POST"])
+    def post_views():
+        body = request.get_json(silent=True) or {}
+        try:
+            path = save_views(body.get("views"), views_path)
+        except (ValueError, OSError) as e:
+            return _error(f"Could not save the combinations: {e}", 400)
+        return jsonify({"ok": True, "count": len(body.get("views") or []), "file": str(path.resolve())})
 
-    # Determine comparison pair (two juxtaposed series and their difference A - B)
-    comparison = None
-    avail_keys = [k for k in keys if k in df_rolled.columns]
-    if len(avail_keys) >= 2:
-        pair_a = diff_a if diff_a in avail_keys else avail_keys[0]
-        pair_b = diff_b if (diff_b in avail_keys and diff_b != pair_a) else (
-            avail_keys[1] if avail_keys[0] == pair_a else avail_keys[0]
-        )
-        df_diff = RollingEngine.compute_difference(
-            df_rolled, pair_a, pair_b, output_col="PAIR_DIFF", rolling_window=rolling_window
-        )
-        diff_s = pd.to_numeric(df_diff["PAIR_DIFF"], errors="coerce")
-        diff_sma = pd.to_numeric(df_diff[f"PAIR_DIFF_SMA_{rolling_window}"], errors="coerce")
-        valid_diff = diff_s.dropna()
-
-        meta_a = INDICATORS.get(pair_a)
-        meta_b = INDICATORS.get(pair_b)
-        comparison = {
-            "series_a": pair_a,
-            "series_b": pair_b,
-            "name_a": meta_a.name if meta_a else pair_a,
-            "name_b": meta_b.name if meta_b else pair_b,
-            "label": f"{pair_a} minus {pair_b}",
-            "difference": [round(float(v), 6) if pd.notna(v) else None for v in diff_s],
-            "difference_rolling": [round(float(v), 6) if pd.notna(v) else None for v in diff_sma],
-            "stats": {
-                "latest": round(float(valid_diff.iloc[-1]), 4) if len(valid_diff) > 0 else None,
-                "mean": round(float(valid_diff.mean()), 4) if len(valid_diff) > 0 else None,
-                "min": round(float(valid_diff.min()), 4) if len(valid_diff) > 0 else None,
-                "max": round(float(valid_diff.max()), 4) if len(valid_diff) > 0 else None,
-            },
+    # ---- the data_backlog.zip shipped in the project folder
+    def _included_backlog_info():
+        if not backlog_path.is_file():
+            return None
+        st = backlog_path.stat()
+        return {
+            "file": backlog_path.name,
+            "size": st.st_size,
+            "modified": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d"),
         }
 
-    return jsonify({
-        "selected": keys,
-        "rolling_window": rolling_window,
-        "dates": dates,
-        "series": series_out,
-        "rolling_mean": rolling_mean_out,
-        "stats": stats_out,
-        "comparison": comparison,
-    })
+    @app.route("/api/included_backlog", methods=["GET"])
+    def included_backlog():
+        if not backlog_path.is_file():
+            return _error("No data_backlog.zip in the project folder.", 404)
+        return send_file(backlog_path, mimetype="application/zip", as_attachment=False, download_name=backlog_path.name)
 
+    @app.route("/api/catalog", methods=["GET"])
+    def get_catalog():
+        """All 124 indicators with categories for filtering and search."""
+        return jsonify(api.catalog_payload(
+            request.args.get("search"), request.args.get("domain"), request.args.get("category")
+        ))
 
-def create_app() -> Flask:
+    @app.route("/api/indicator", methods=["GET"])
+    def get_indicator():
+        try:
+            return jsonify(api.indicator_payload(
+                engine, request.args.get("id"), request.args.get("start"), request.args.get("end")
+            ))
+        except api.ApiError as e:
+            return _error(e.message, e.status)
+
+    @app.route("/api/sgs", methods=["GET"])
+    def get_sgs():
+        try:
+            return jsonify(api.sgs_payload(
+                engine, request.args.get("code"), request.args.get("start"), request.args.get("end")
+            ))
+        except api.ApiError as e:
+            return _error(e.message, e.status)
+
+    @app.route("/api/fetch_url", methods=["GET"])
+    def fetch_url():
+        """Fetch a remote CSV/text on behalf of the browser (avoids CORS blocks)."""
+        target = (request.args.get("url") or "").strip()
+        if not target.startswith(("http://", "https://")):
+            return _error("Invalid or missing URL.", 400)
+        try:
+            resp = requests.get(target, timeout=REQUEST_TIMEOUT, headers={"User-Agent": DEFAULT_USER_AGENT})
+            resp.raise_for_status()
+        except requests.RequestException as e:
+            return _error(f"Could not download the URL: {e}", 502)
+        resp.encoding = resp.encoding or "utf-8"
+        return Response(resp.text, mimetype="text/plain")
+
+    @app.route("/api/series", methods=["GET"])
+    def get_series():
+        """
+        Up to 3 series aligned daily, rolling means, stats and the A minus B spread.
+        Optional ``transform`` (none | rebased_100 | zscore | yoy_pct | accum_12m)
+        and ``lags`` (publication-date alignment, default on). See api.series_payload.
+        """
+        a = request.args
+        try:
+            return jsonify(api.series_payload(
+                engine, harmonizer, a.get("indicators", ""), a.get("start"), a.get("end"),
+                a.get("window", "21"), a.get("diff_a", ""), a.get("diff_b", ""),
+                a.get("transform", "none"), a.get("lags"),
+            ))
+        except api.ApiError as e:
+            return _error(e.message, e.status)
+
     return app
+
+
+# Module-level app kept for backward compatibility (`from macro_library.web import app`).
+app = create_app()
 
 
 if __name__ == "__main__":

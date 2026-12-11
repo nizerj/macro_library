@@ -61,10 +61,51 @@ class IpeaProvider:
         cache_key = f"ipea_{series_code}"
 
         if use_cache:
-            cached = self.cache.get(cache_key, start_date=start_date, end_date=end_date, as_polars=as_polars)
+            cached = self.cache.get(
+                cache_key, start_date=start_date, end_date=end_date, as_polars=as_polars, check_coverage=True
+            )
             if cached is not None and len(cached) > 0:
                 return cached
 
+        try:
+            df = self._download(series_code, col_name)
+        except Exception as exc:
+            if not use_cache:
+                raise
+            return self.cache.stale_fallback(
+                cache_key, start_date, end_date, as_polars, exc, f"Ipeadata series {series_code}"
+            )
+
+        if use_cache and len(df) > 0:
+            # the OData endpoint returns the full history
+            self.cache.put(cache_key, df, covers=(None, None))
+
+        if start_date:
+            df = df[df["date"] >= pd.to_datetime(start_date)]
+        if end_date:
+            df = df[df["date"] <= pd.to_datetime(end_date)]
+
+        if as_polars:
+            return pl.from_pandas(df)
+        return df
+
+    def _resolve_code_and_name(self, code_or_indicator: str | int | Indicator) -> tuple[str, str]:
+        if isinstance(code_or_indicator, Indicator):
+            meta = INDICATORS[code_or_indicator.value]
+            return meta.code, meta.id
+
+        str_val = str(code_or_indicator).strip().upper()
+        if str_val in self.ALIASES:
+            return self.ALIASES[str_val], "EMBI_BRASIL"
+
+        if str_val in INDICATORS:
+            meta = INDICATORS[str_val]
+            return meta.code, meta.id
+
+        return str_val, str_val
+
+    def _download(self, series_code: str, col_name: str) -> pd.DataFrame:
+        """Network download (no cache)."""
         url = self.BASE_URL.format(code=series_code)
 
         resp = None
@@ -92,30 +133,4 @@ class IpeaProvider:
             df["date"] = pd.to_datetime(df["VALDATA"].str[:10], format="%Y-%m-%d")
             df[col_name] = pd.to_numeric(df["VALVALOR"], errors="coerce")
             df = df[["date", col_name]].dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
-
-        if use_cache and len(df) > 0:
-            self.cache.put(cache_key, df)
-
-        if start_date:
-            df = df[df["date"] >= pd.to_datetime(start_date)]
-        if end_date:
-            df = df[df["date"] <= pd.to_datetime(end_date)]
-
-        if as_polars:
-            return pl.from_pandas(df)
         return df
-
-    def _resolve_code_and_name(self, code_or_indicator: str | int | Indicator) -> tuple[str, str]:
-        if isinstance(code_or_indicator, Indicator):
-            meta = INDICATORS[code_or_indicator.value]
-            return meta.code, meta.id
-
-        str_val = str(code_or_indicator).strip().upper()
-        if str_val in self.ALIASES:
-            return self.ALIASES[str_val], "EMBI_BRASIL"
-
-        if str_val in INDICATORS:
-            meta = INDICATORS[str_val]
-            return meta.code, meta.id
-
-        return str_val, str_val
